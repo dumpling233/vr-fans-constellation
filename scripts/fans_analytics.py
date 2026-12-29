@@ -21,7 +21,6 @@ from __future__ import annotations
 import datetime
 import json
 import math
-import re
 import sqlite3
 import sys
 import time
@@ -37,7 +36,7 @@ REPO_DIR = SCRIPT_DIR.parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from vr_roster import VR_BILIBILI_MIDS, VR_ROSTER
+from vr_roster import VR_BILIBILI_MIDS, VR_GROUPS as GROUPS, VR_ROSTER, map_group_id
 
 TZ_CN = datetime.timezone(datetime.timedelta(hours=8))
 
@@ -59,41 +58,6 @@ EDGE_MIN_LIFT_LOWER = 1.10
 EDGE_MIN_G_SCORE = 2.0
 BACKBONE_TOP_K = 8
 MATRIX_TOP_K = 5
-
-# Group palette for VR Fans Constellation frontend
-GROUPS: list[dict[str, str]] = [
-    {"id": "28", "label": "28期", "color": "#0891b2"},
-    {"id": "27", "label": "27期", "color": "#2563eb"},
-    {"id": "24-26", "label": "24–26期", "color": "#059669"},
-    {"id": "20-23", "label": "20–23期", "color": "#7c3aed"},
-    {"id": "17-19", "label": "17–19期", "color": "#d97706"},
-    {"id": "old", "label": "1–16期元老", "color": "#e11d48"},
-    {"id": "link", "label": "Link / Star", "color": "#6366f1"},
-]
-
-
-def map_group_id(gen: str, branch: str) -> str:
-    """Map VR generation & branch into the 7 canonical frontend group ids."""
-    br = (branch or "").strip()
-    g = (gen or "").strip()
-    if br in ("Link", "Star") or g in ("Link", "Star") or g.startswith("Link") or g.startswith("Star"):
-        return "link"
-    m = re.match(r"^(\d+)", g)
-    if m:
-        num = int(m.group(1))
-        if num == 28:
-            return "28"
-        if num == 27:
-            return "27"
-        if 24 <= num <= 26:
-            return "24-26"
-        if 20 <= num <= 23:
-            return "20-23"
-        if 17 <= num <= 19:
-            return "17-19"
-        if 1 <= num <= 16:
-            return "old"
-    return "old"
 
 
 def k_to_base_bin(k: np.ndarray) -> np.ndarray:
@@ -260,8 +224,6 @@ def load_streamer_catalog(conn: sqlite3.Connection) -> list[dict[str, Any]]:
                     meta["medal_name"] = medal_name
                 if uname:
                     meta["uname"] = uname
-                if db_group and db_group in {g["id"] for g in GROUPS}:
-                    meta["group"] = db_group
             else:
                 meta = {
                     "ruid": ruid,

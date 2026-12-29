@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>VirtuaReal B站粉丝团关联星图与勋章重合看板</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20rx='16'%20fill='%23102630'/%3E%3Cpath%20d='M18%2042L32%2018L47%2036L28%2048Z'%20fill='none'%20stroke='%232dd4bf'%20stroke-width='2.6'%20stroke-linejoin='round'%20opacity='0.85'/%3E%3Ccircle%20cx='32'%20cy='18'%20r='5.5'%20fill='%235eead4'/%3E%3Ccircle%20cx='18'%20cy='42'%20r='4.5'%20fill='%2360a5fa'/%3E%3Ccircle%20cx='47'%20cy='36'%20r='4.5'%20fill='%23a78bfa'/%3E%3Ccircle%20cx='28'%20cy='48'%20r='3.5'%20fill='%23fbbf24'/%3E%3C/svg%3E" />
-  <meta name="description" content="每日定时采集全员 108 位 VR 主播 B 站亮牌粉丝团，基于自适应分箱 Leave-one-out 与贝叶斯平滑算法计算关联星图、5×5 勋章重合矩阵与活跃趋势" />
+  <meta name="description" content="每日定时采集全员 112 位 VR 主播 B 站亮牌粉丝团，基于自适应分箱 Leave-one-out 与贝叶斯平滑算法计算关联星图、5×5 勋章重合矩阵与活跃趋势" />
   <style>
     :root {
       --bg: #f6f7fb;
@@ -1004,7 +1004,7 @@
           <span id="header-updated" class="xs muted mono">数据加载中...</span>
         </div>
         <h1>VirtuaReal B站粉丝团关联星图与勋章重合看板</h1>
-        <p class="xs muted">每日定时采集全员 108 位 VR 主播 B 站亮牌粉丝团，基于自适应分箱 Leave-one-out 与贝叶斯平滑算法计算关联星图、5×5 勋章重合矩阵与活跃趋势</p>
+        <p id="header-subtitle" class="xs muted">每日定时采集全员 112 位 VR 主播 B 站亮牌粉丝团，基于自适应分箱 Leave-one-out 与贝叶斯平滑算法计算关联星图、5×5 勋章重合矩阵与活跃趋势</p>
       </div>
       <div class="header-actions">
         <div class="header-tools">
@@ -1142,7 +1142,7 @@
           <div class="matrix-picker-row">
             <div id="fans-matrix-nav-left" class="row" style="gap:6px;"></div>
             <div class="combo-wrap matrix-search-box">
-              <input id="fans-matrix-search" type="text" style="width:100%;" placeholder="🔍 搜索切换 108 位 VR 主播（姓名 / 英文名 / 粉丝牌 / 期数）..." autocomplete="off" />
+              <input id="fans-matrix-search" type="text" style="width:100%;" placeholder="🔍 搜索切换 112 位 VR 主播（姓名 / 英文名 / 粉丝牌 / 期数）..." autocomplete="off" />
               <div id="fans-matrix-combo" class="combo-list hidden"></div>
             </div>
             <div class="row" style="gap:6px;flex-shrink:0;">
@@ -1203,8 +1203,9 @@
           <div class="between divider">
             <div class="row" style="gap:6px;">
               <button id="fans-trend-preset-top6" class="btn btn-sm">Top 6 头部</button>
-              <button id="fans-trend-preset-27" class="btn btn-sm">27期全员</button>
+              <button id="fans-trend-preset-29" class="btn btn-sm">29期全员</button>
               <button id="fans-trend-preset-28" class="btn btn-sm">28期全员</button>
+              <button id="fans-trend-preset-27" class="btn btn-sm">27期全员</button>
               <button id="fans-trend-preset-guard" class="btn btn-sm">大航海 Top 6</button>
             </div>
           </div>
@@ -1331,7 +1332,7 @@
     </main>
 
     <footer class="footer stack-sm">
-      <div id="footer-note">数据来源：B站直播公开亮牌粉丝团（每日自动滚动更新 · 108 位 VirtuaReal 主播） · 零明文观众 UID · 零外部 CDN 静态单页</div>
+      <div id="footer-note">数据来源：B站直播公开亮牌粉丝团（每日自动滚动更新 · 112 位 VirtuaReal 主播） · 零明文观众 UID · 零外部 CDN 静态单页</div>
     </footer>
   </div>
 
@@ -1355,8 +1356,8 @@
     </div>
   </div>
 
-  <script src="./js/app.js?v=1" defer></script>
-  <script src="./js/fans.js?v=1" defer></script>
-  <script src="./js/png.js?v=1" defer></script>
+  <script src="./js/app.js?v=2" defer></script>
+  <script src="./js/fans.js?v=2" defer></script>
+  <script src="./js/png.js?v=2" defer></script>
 </body>
 </html>

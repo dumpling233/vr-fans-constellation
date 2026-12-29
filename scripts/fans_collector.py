@@ -1,4 +1,4 @@
-"""Async Bilibili live fans-medal collector for VirtuaReal (108 members).
+"""Async Bilibili live fans-medal collector for VirtuaReal (112 members).
 
 Fetches:
 - Streamer metadata via `https://api.live.bilibili.com/live_user/v1/Master/info?uid={ruid}`
@@ -23,7 +23,6 @@ from __future__ import annotations
 import asyncio
 import os
 import random
-import re
 import sys
 import time
 from pathlib import Path
@@ -48,7 +47,7 @@ from fans_db import (
     today_cn_str,
     upsert_streamers,
 )
-from vr_roster import VR_BILIBILI_MIDS, VR_ROSTER
+from vr_roster import VR_BILIBILI_MIDS, VR_GROUPS as GROUP_META, VR_ROSTER, map_group_id
 
 MASTER_INFO_URL = "https://api.live.bilibili.com/live_user/v1/Master/info"
 FANS_RANK_URL = "https://api.live.bilibili.com/xlive/general-interface/v1/rank/getFansMembersRank"
@@ -62,16 +61,6 @@ MIN_GLOBAL_GAP_S = 0.20
 JITTER_RANGE = (0.25, 0.45)
 RETRY_PASS_COOLDOWN_S = 15.0
 RATE_LIMIT_RETRY_PASS_COOLDOWN_S = 45.0
-
-GROUP_META = [
-    {"id": "28", "label": "28期", "color": "#0891b2"},
-    {"id": "27", "label": "27期", "color": "#2563eb"},
-    {"id": "24-26", "label": "24–26期", "color": "#059669"},
-    {"id": "20-23", "label": "20–23期", "color": "#7c3aed"},
-    {"id": "17-19", "label": "17–19期", "color": "#d97706"},
-    {"id": "old", "label": "1–16期元老", "color": "#e11d48"},
-    {"id": "link", "label": "Link / Star", "color": "#6366f1"},
-]
 
 # Bilibili codes indicating permanent absence of a live room or fans medal
 _PERMANENT_EMPTY_CODES = frozenset({19002000, 19002001, 1000001})
@@ -110,32 +99,8 @@ class _GlobalRateLimiter:
             self._extra_delay = min(0.35, self._extra_delay + 0.12)
 
 
-def map_group_id(gen: str, branch: str) -> str:
-    """Map VR_ROSTER `gen` / `branch` fields into dashboard group ids."""
-    br = (branch or "").strip()
-    g = (gen or "").strip()
-    if br in ("Link", "Star") or g.startswith("Link") or g == "Star":
-        return "link"
-    m = re.match(r"^(\d+)", g)
-    if m:
-        num = int(m.group(1))
-        if num == 28:
-            return "28"
-        if num == 27:
-            return "27"
-        if 24 <= num <= 26:
-            return "24-26"
-        if 20 <= num <= 23:
-            return "20-23"
-        if 17 <= num <= 19:
-            return "17-19"
-        if 1 <= num <= 16:
-            return "old"
-    return "old"
-
-
 def load_vr_streamers() -> list[dict[str, Any]]:
-    """Build the ordered 108-member VirtuaReal streamer list from `vr_roster.py`."""
+    """Build the ordered VirtuaReal streamer list from `vr_roster.py`."""
     streamers: list[dict[str, Any]] = []
     seen_ruids: set[int] = set()
     for entry in VR_ROSTER:

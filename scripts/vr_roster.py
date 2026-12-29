@@ -1,6 +1,51 @@
-"""VirtuaReal complete 108-member roster and official Bilibili UIDs."""
+"""VirtuaReal complete 112-member roster, generation groups, and official Bilibili UIDs."""
+
+import re
+
+VR_GROUPS = [
+    {"id": "29", "label": "29期", "color": "#c026d3"},
+    {"id": "28", "label": "28期", "color": "#0891b2"},
+    {"id": "27", "label": "27期", "color": "#2563eb"},
+    {"id": "24-26", "label": "24–26期", "color": "#059669"},
+    {"id": "20-23", "label": "20–23期", "color": "#7c3aed"},
+    {"id": "17-19", "label": "17–19期", "color": "#d97706"},
+    {"id": "old", "label": "1–16期元老", "color": "#e11d48"},
+    {"id": "link", "label": "Link / Star", "color": "#6366f1"},
+]
+
+
+def map_group_id(gen: str, branch: str) -> str:
+    """Map VR_ROSTER `gen` / `branch` fields into canonical dashboard group ids."""
+    br = (branch or "").strip()
+    g = (gen or "").strip()
+    if br in ("Link", "Star") or g in ("Link", "Star") or g.startswith("Link") or g.startswith("Star"):
+        return "link"
+    m = re.match(r"^(\d+)", g)
+    if m:
+        num = int(m.group(1))
+        if num >= 29:
+            return "29"
+        if num == 28:
+            return "28"
+        if num == 27:
+            return "27"
+        if 24 <= num <= 26:
+            return "24-26"
+        if 20 <= num <= 23:
+            return "20-23"
+        if 17 <= num <= 19:
+            return "17-19"
+        if 1 <= num <= 16:
+            return "old"
+    return "old"
+
 
 VR_ROSTER = [
+    # ==================== VRP 29期 ====================
+    {"id": "白石真", "en": "Makoto", "branch": "VRP", "gen": "29期", "status": "现役"},
+    {"id": "凛凛奈", "en": "Nana", "branch": "VRP", "gen": "29期", "status": "现役"},
+    {"id": "灯久", "en": "Tokyu", "branch": "VRP", "gen": "29期", "status": "现役"},
+    {"id": "池野原", "en": "Hara", "branch": "VRP", "gen": "29期", "status": "现役"},
     # ==================== VRP 28期 ====================
     {"id": "小松绿", "en": "Viridis", "branch": "VRP", "gen": "28期", "status": "现役"},
     {"id": "枝堇", "en": "Sumire", "branch": "VRP", "gen": "28期", "status": "现役"},
@@ -144,8 +189,13 @@ VR_ROSTER = [
 ]
 
 
-# Official Bilibili UIDs (mid) for all 108 VirtuaReal members
+# Official Bilibili UIDs (mid) for all 112 VirtuaReal members
 VR_BILIBILI_MIDS = {
+    # VRP 29期
+    "白石真": 2060951902,
+    "凛凛奈": 2104338047,
+    "灯久": 2089290293,
+    "池野原": 1353427874,
     # VRP 28期
     "小松绿": 1891335475,
     "枝堇": 1150976664,

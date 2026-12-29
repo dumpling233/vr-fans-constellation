@@ -16,8 +16,9 @@ window.VRFans = (function () {
   const BIN_SHORT = ['1-10', '11-20', '21-30', '31-40', '41+'];
   const BIN_COLORS = ['#64748b', '#0891b2', '#2563eb', '#7c3aed', '#d97706'];
   const DEFAULT_GROUP_COLORS = {
-    '27': '#2563eb',
+    '29': '#c026d3',
     '28': '#0891b2',
+    '27': '#2563eb',
     '24-26': '#059669',
     '20-23': '#7c3aed',
     '17-19': '#d97706',
@@ -164,6 +165,7 @@ window.VRFans = (function () {
         document.querySelectorAll('.fans-win-btn').forEach(b => b.classList.toggle('active', b.dataset.fwin === curWin));
         document.querySelectorAll('.fans-tier-btn').forEach(b => b.classList.toggle('active', b.dataset.ftier === curTier));
         populateGroupSelect();
+        syncRosterCountCopy();
         renderStatusBanner();
         return manifest;
       })
@@ -302,6 +304,23 @@ window.VRFans = (function () {
     const groups = manifest.groups || [];
     sel.innerHTML = '<option value="">全部分组</option>' +
       groups.map(g => `<option value="${esc(g.id)}">${esc(g.label)}</option>`).join('');
+  }
+
+  function syncRosterCountCopy() {
+    const cnt = manifest && Array.isArray(manifest.streamers) ? manifest.streamers.length : 0;
+    if (!cnt) return;
+    const sub = document.getElementById('header-subtitle');
+    if (sub) {
+      sub.textContent = `每日定时采集全员 ${cnt} 位 VR 主播 B 站亮牌粉丝团，基于自适应分箱 Leave-one-out 与贝叶斯平滑算法计算关联星图、5×5 勋章重合矩阵与活跃趋势`;
+    }
+    const mSearch = document.getElementById('fans-matrix-search');
+    if (mSearch) {
+      mSearch.placeholder = `🔍 搜索切换 ${cnt} 位 VR 主播（姓名 / 英文名 / 粉丝牌 / 期数）...`;
+    }
+    const footer = document.getElementById('footer-note');
+    if (footer) {
+      footer.textContent = `数据来源：B站直播公开亮牌粉丝团（每日自动滚动更新 · ${cnt} 位 VirtuaReal 主播） · 零明文观众 UID · 零外部 CDN 静态单页`;
+    }
   }
 
   // ==================== GRAPH MODEL & DENSITY FILTERING ====================
@@ -1147,7 +1166,13 @@ window.VRFans = (function () {
       trendSelectedRuids = allEntries.slice(0, 6).map(x => x.ruid);
     }
 
-    const topChips = allEntries.slice(0, 30);
+    const top30 = allEntries.slice(0, 30);
+    const top30Set = new Set(top30.map(s => s.ruid));
+    const extraSelected = trendSelectedRuids
+      .filter(r => !top30Set.has(r))
+      .map(r => allEntries.find(e => e.ruid === r))
+      .filter(Boolean);
+    const topChips = [...extraSelected, ...top30];
     chipsEl.innerHTML = topChips.map(s => {
       const idx = trendSelectedRuids.indexOf(s.ruid);
       const active = idx >= 0;
@@ -1579,7 +1604,7 @@ window.VRFans = (function () {
     const crossUsers = gNode ? (Number(gNode.cross_users) || 0) : null;
     const crossRatio = gNode ? (Number(gNode.cross_ratio) || 0) : null;
     const actualDays = (data && data.actual_days) || gMeta.actual_days || (manifest && manifest.actual_days) || 1;
-    const streamerCount = gMeta.streamer_count || (manifest && manifest.streamers && manifest.streamers.length) || 108;
+    const streamerCount = gMeta.streamer_count || (manifest && manifest.streamers && manifest.streamers.length) || 112;
     const latest = (manifest && manifest.latest_date) || '';
     const dateRange = (Array.isArray(gMeta.date_range) && gMeta.date_range.length === 2)
       ? gMeta.date_range
@@ -2559,12 +2584,14 @@ window.VRFans = (function () {
       }
     };
     const pTop6 = document.getElementById('fans-trend-preset-top6');
-    const p27 = document.getElementById('fans-trend-preset-27');
+    const p29 = document.getElementById('fans-trend-preset-29');
     const p28 = document.getElementById('fans-trend-preset-28');
+    const p27 = document.getElementById('fans-trend-preset-27');
     const pGuard = document.getElementById('fans-trend-preset-guard');
     if (pTop6) pTop6.addEventListener('click', () => pickByPreset(arr => [...arr].sort((a, b) => b.lastLit - a.lastLit)));
-    if (p27) p27.addEventListener('click', () => pickByPreset(arr => arr.filter(x => x.group === '27' || x.gen === '27期').sort((a, b) => b.lastLit - a.lastLit)));
+    if (p29) p29.addEventListener('click', () => pickByPreset(arr => arr.filter(x => x.group === '29' || x.gen === '29期').sort((a, b) => b.lastLit - a.lastLit)));
     if (p28) p28.addEventListener('click', () => pickByPreset(arr => arr.filter(x => x.group === '28' || x.gen === '28期').sort((a, b) => b.lastLit - a.lastLit)));
+    if (p27) p27.addEventListener('click', () => pickByPreset(arr => arr.filter(x => x.group === '27' || x.gen === '27期').sort((a, b) => b.lastLit - a.lastLit)));
     if (pGuard) pGuard.addEventListener('click', () => pickByPreset(arr => [...arr].sort((a, b) => b.lastGuard - a.lastGuard)));
 
     // Leaderboard sort & filters
