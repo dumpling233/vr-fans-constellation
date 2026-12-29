@@ -408,6 +408,8 @@ def compute_tier_graph(
                 "cross_room_users": 0,
                 "cross_room_ratio": 0.0,
                 "streamer_count": 0,
+                "significant_edge_count": 0,
+                "total_edge_count": 0,
             },
             "nodes": [],
             "edges": [],
@@ -503,16 +505,18 @@ def compute_tier_graph(
         # p_mat[0, :] stays 0.0 (b=0 cannot overlap with any B != A)
         mu_mat[i, :] = merged_a_k_counts @ p_mat
 
-    # Undirected edge fusion & gating (Step 4)
+    # Undirected edge fusion: export ALL pairs with overlap >= 1 so the UI can show
+    # complete overlap lists and let users slide density from backbone -> significant -> all.
     x_min = TIER_X_MIN[tier]
     upper_i, upper_j = np.triu_indices(num_streamers, k=1)
     pair_overlap = overlap_mat[upper_i, upper_j]
-    cand_mask = (pair_overlap >= x_min) & (lit_counts[upper_i] > 0) & (lit_counts[upper_j] > 0)
+    cand_mask = (pair_overlap >= 1.0) & (lit_counts[upper_i] > 0) & (lit_counts[upper_j] > 0)
 
     cand_i = upper_i[cand_mask]
     cand_j = upper_j[cand_mask]
 
     edges: list[dict[str, Any]] = []
+    sig_edge_count = 0
     if len(cand_i) > 0:
         x_ab = pair_overlap[cand_mask]
         mu_ab = mu_mat[cand_i, cand_j]
@@ -530,10 +534,10 @@ def compute_tier_graph(
         lower_sym = np.sqrt(np.maximum(m_ab["lift_lower"], 0.0) * np.maximum(m_ba["lift_lower"], 0.0))
         g_sym = np.minimum(m_ab["g_score"], m_ba["g_score"])
 
-        gate = (lower_sym > EDGE_MIN_LIFT_LOWER) & (g_sym > EDGE_MIN_G_SCORE)
-        kept_idx = np.nonzero(gate)[0]
+        gate = (x_ab >= x_min) & (lower_sym > EDGE_MIN_LIFT_LOWER) & (g_sym > EDGE_MIN_G_SCORE)
+        sig_edge_count = int(gate.sum())
 
-        for k in kept_idx:
+        for k in range(len(cand_i)):
             si = int(cand_i[k])
             sj = int(cand_j[k])
             edges.append(
@@ -553,13 +557,16 @@ def compute_tier_graph(
                     "delta_pp_ba": round(float(m_ba["delta_pp"][k]), 3),
                     "excess_cnt_ab": round(float(m_ab["excess_cnt"][k]), 3),
                     "excess_cnt_ba": round(float(m_ba["excess_cnt"][k]), 3),
+                    "is_significant": bool(gate[k]),
                     "is_default_backbone": False,
                 }
             )
 
-    # Default backbone: union of each streamer's Top 8 edges by weight
+    # Default backbone: union of each streamer's Top 8 SIGNIFICANT edges by weight
     incident: list[list[tuple[float, float, int, int, int]]] = [[] for _ in range(num_streamers)]
     for e_idx, e in enumerate(edges):
+        if not e["is_significant"]:
+            continue
         si, sj = e["_si"], e["_sj"]
         incident[si].append((e["weight"], e["lift_lower"], e["overlap"], -streamers[sj]["ruid"], e_idx))
         incident[sj].append((e["weight"], e["lift_lower"], e["overlap"], -streamers[si]["ruid"], e_idx))
@@ -581,7 +588,16 @@ def compute_tier_graph(
         del e["_si"]
         del e["_sj"]
 
-    edges.sort(key=lambda e: (-e["weight"], -e["lift_lower"], -e["overlap"], e["source"], e["target"]))
+    edges.sort(
+        key=lambda e: (
+            -int(e["is_significant"]),
+            -e["weight"],
+            -e["lift_lower"],
+            -e["overlap"],
+            e["source"],
+            e["target"],
+        )
+    )
 
     nodes: list[dict[str, Any]] = []
     for i, s in enumerate(streamers):
@@ -616,6 +632,8 @@ def compute_tier_graph(
             "cross_room_users": cross_room_users,
             "cross_room_ratio": cross_room_ratio,
             "streamer_count": len(nodes),
+            "significant_edge_count": sig_edge_count,
+            "total_edge_count": len(edges),
         },
         "nodes": nodes,
         "edges": edges,
@@ -1057,6 +1075,7 @@ def export_all_fans_data(db_path: str | Path, out_dir: str | Path | None = None)
                     "users": out_graph["meta"]["unique_users"],
                     "nodes": len(out_graph["nodes"]),
                     "edges": len(out_graph["edges"]),
+                    "sig_edges": out_graph["meta"].get("significant_edge_count", len(out_graph["edges"])),
                 }
 
             mat_dir = target_dir / "matrices" / window

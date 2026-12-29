@@ -42,8 +42,8 @@ window.VRFans = (function () {
   let curWin = '30d';
   let curTier = 'all';
   let curGraph = null;
-  let densityVal = 35; // 0..34 tighter backbone, 35 exact backbone, 36..100 backbone + extra gated edges
-  let anchorSort = 'lift'; // lift | excess
+  let densityVal = 35; // 0..34 tighter backbone, 35 exact sig backbone, 36..70 all significant edges, 71..100 + non-significant overlap edges (100 = all >=1)
+  let anchorSort = 'lift'; // lift | overlap | excess
   let anchorExpanded = false;
 
   // Trends & Leaderboard state
@@ -72,6 +72,7 @@ window.VRFans = (function () {
   let nodes = [];
   let allEdges = [];
   let visibleEdges = [];
+  let physicsEdges = [];
   let maxWeight = 1.0;
   let camX = 0, camY = 0, camZoom = 1.0;
   let camTargetX = 0, camTargetY = 0, camTargetZoom = 1.0;
@@ -377,13 +378,17 @@ window.VRFans = (function () {
       const ia = ruidToIdx.get(Number(e.source));
       const ib = ruidToIdx.get(Number(e.target));
       if (ia == null || ib == null || ia === ib) continue;
+      const rawWeight = Number(e.weight);
+      const safeRawW = Number.isFinite(rawWeight) ? rawWeight : 0;
+      const isSig = e.is_significant !== undefined ? Boolean(e.is_significant) : true;
       const edgeObj = {
         a: ia,
         b: ib,
         source: Number(e.source),
         target: Number(e.target),
         overlap: Number(e.overlap) || 0,
-        weight: Math.max(0.01, Number(e.weight) || 0.01),
+        rawWeight: safeRawW,
+        weight: Math.max(0.01, safeRawW),
         lift_smooth: Number(e.lift_smooth) || 1.0,
         lift_ab: Number(e.lift_ab) || Number(e.lift_smooth) || 1.0,
         lift_ba: Number(e.lift_ba) || Number(e.lift_smooth) || 1.0,
@@ -393,7 +398,8 @@ window.VRFans = (function () {
         delta_pp_ba: Number(e.delta_pp_ba) || 0,
         excess_cnt_ab: Number(e.excess_cnt_ab) || 0,
         excess_cnt_ba: Number(e.excess_cnt_ba) || 0,
-        is_default_backbone: Boolean(e.is_default_backbone),
+        is_significant: isSig,
+        is_default_backbone: Boolean(e.is_default_backbone) && isSig,
         alphaVis: 1.0,
       };
       allEdges.push(edgeObj);
@@ -404,6 +410,7 @@ window.VRFans = (function () {
         gen: nodes[ib].gen,
         color: nodes[ib].color,
         overlap: edgeObj.overlap,
+        rawWeight: edgeObj.rawWeight,
         weight: edgeObj.weight,
         lift_smooth: edgeObj.lift_smooth,
         lift_dir: edgeObj.lift_ab,
@@ -411,6 +418,7 @@ window.VRFans = (function () {
         g_score: edgeObj.g_score,
         delta_pp: edgeObj.delta_pp_ab,
         excess_cnt: edgeObj.excess_cnt_ab,
+        is_significant: edgeObj.is_significant,
         is_default_backbone: edgeObj.is_default_backbone,
       });
       nodes[ib].allNeighbors.push({
@@ -420,6 +428,7 @@ window.VRFans = (function () {
         gen: nodes[ia].gen,
         color: nodes[ia].color,
         overlap: edgeObj.overlap,
+        rawWeight: edgeObj.rawWeight,
         weight: edgeObj.weight,
         lift_smooth: edgeObj.lift_smooth,
         lift_dir: edgeObj.lift_ba,
@@ -427,11 +436,13 @@ window.VRFans = (function () {
         g_score: edgeObj.g_score,
         delta_pp: edgeObj.delta_pp_ba,
         excess_cnt: edgeObj.excess_cnt_ba,
+        is_significant: edgeObj.is_significant,
         is_default_backbone: edgeObj.is_default_backbone,
       });
     }
 
-    maxWeight = Math.max(...allEdges.map(e => e.weight), 0.5);
+    const sigWeights = allEdges.filter(e => e.is_significant).map(e => e.weight);
+    maxWeight = Math.max(...(sigWeights.length ? sigWeights : allEdges.map(e => e.weight)), 0.5);
     applyEdgeDensity(false);
 
     simAlpha = 1.0;
@@ -452,23 +463,43 @@ window.VRFans = (function () {
   }
 
   function applyEdgeDensity(reheat) {
-    const backbone = allEdges.filter(e => e.is_default_backbone).sort((x, y) => y.weight - x.weight);
-    const extras = allEdges.filter(e => !e.is_default_backbone).sort((x, y) => y.weight - x.weight);
+    const sigBackbone = allEdges
+      .filter(e => e.is_significant && e.is_default_backbone)
+      .sort((x, y) => y.rawWeight - x.rawWeight || y.overlap - x.overlap);
+    const sigExtras = allEdges
+      .filter(e => e.is_significant && !e.is_default_backbone)
+      .sort((x, y) => y.rawWeight - x.rawWeight || y.overlap - x.overlap);
+    const nonSig = allEdges
+      .filter(e => !e.is_significant)
+      .sort((x, y) => y.overlap - x.overlap || y.lift_smooth - x.lift_smooth || y.lift_lower - x.lift_lower);
+
+    const allSig = sigBackbone.concat(sigExtras);
     let labelTxt = '默认骨干';
 
     if (densityVal < 35) {
       const frac = 0.20 + (densityVal / 35) * 0.80;
-      const keep = Math.max(backbone.length > 0 ? 1 : 0, Math.round(backbone.length * frac));
-      visibleEdges = backbone.slice(0, keep);
+      const keep = Math.max(sigBackbone.length > 0 ? 1 : 0, Math.round(sigBackbone.length * frac));
+      visibleEdges = sigBackbone.slice(0, keep);
+      physicsEdges = visibleEdges;
       labelTxt = `精简骨干 (${Math.round(frac * 100)}%)`;
     } else if (densityVal === 35) {
-      visibleEdges = backbone.length ? backbone : extras.slice(0, Math.min(extras.length, nodes.length * 4));
-      labelTxt = '默认骨干 (Top 8/人)';
+      visibleEdges = sigBackbone.length ? sigBackbone : allSig.slice(0, Math.min(allSig.length, nodes.length * 4));
+      physicsEdges = visibleEdges;
+      labelTxt = '默认骨干 (Top 8显著)';
+    } else if (densityVal <= 70) {
+      const frac = (densityVal - 35) / 35;
+      const extraKeep = Math.round(sigExtras.length * frac);
+      visibleEdges = sigBackbone.concat(sigExtras.slice(0, extraKeep));
+      physicsEdges = visibleEdges;
+      labelTxt = densityVal >= 70 ? '全部显著边' : `显著边 +${extraKeep} 条`;
     } else {
-      const frac = (densityVal - 35) / 65;
-      const extraKeep = Math.round(extras.length * frac);
-      visibleEdges = backbone.concat(extras.slice(0, extraKeep));
-      labelTxt = densityVal >= 100 ? '全部显著边' : `骨干 +${extraKeep} 条`;
+      const frac = (densityVal - 70) / 30;
+      const nonSigKeep = densityVal >= 100 ? nonSig.length : Math.round(nonSig.length * frac);
+      visibleEdges = allSig.concat(nonSig.slice(0, nonSigKeep));
+      // Keep spring layout anchored on significant edges so revealing all raw overlaps
+      // does not collapse the constellation into a center hairball.
+      physicsEdges = allSig.length ? allSig : visibleEdges.slice(0, Math.min(visibleEdges.length, nodes.length * 4));
+      labelTxt = densityVal >= 100 ? '全部重合 (≥1人)' : `含弱重合 +${nonSigKeep} 条`;
     }
 
     nodes.forEach(nd => { nd.visNeighbors = []; });
@@ -477,13 +508,18 @@ window.VRFans = (function () {
       nodes[e.b].visNeighbors.push(e.a);
     }
 
+    const sliderEl = document.getElementById('fans-density-slider');
+    if (sliderEl && Number(sliderEl.value) !== densityVal) sliderEl.value = String(densityVal);
+    document.querySelectorAll('.fans-dens-preset').forEach(btn => {
+      btn.classList.toggle('active', Number(btn.dataset.fdens) === densityVal);
+    });
     const lblEl = document.getElementById('fans-density-label');
     if (lblEl) lblEl.textContent = labelTxt;
     const cntEl = document.getElementById('fans-edge-count');
-    if (cntEl) cntEl.textContent = `显示 ${visibleEdges.length} / ${allEdges.length} 条显著边`;
+    if (cntEl) cntEl.textContent = `显示 ${visibleEdges.length} / ${allEdges.length} 条（显著 ${allSig.length} 条）`;
 
-    if (reheat) {
-      simAlpha = Math.max(simAlpha, 0.30);
+    if (reheat && densityVal <= 70) {
+      simAlpha = Math.max(simAlpha, 0.28);
     }
   }
 
@@ -558,7 +594,7 @@ window.VRFans = (function () {
       }
     }
 
-    for (const e of visibleEdges) {
+    for (const e of physicsEdges) {
       const na = nodes[e.a], nb = nodes[e.b];
       const dx = nb.x - na.x;
       const dy = nb.y - na.y;
@@ -674,42 +710,123 @@ window.VRFans = (function () {
       nodes[i].alphaVis += (targetA - nodes[i].alphaVis) * 0.22;
     }
 
-    // Draw weighted edges
+    // Draw weighted edges (batched background passes for smooth 60fps even with 5,000+ edges)
     const labelEdges = [];
-    for (const e of visibleEdges) {
-      const isFocusEdge = focusIdx >= 0 && (e.a === focusIdx || e.b === focusIdx);
-      const targetEA = focusIdx < 0 ? 1.0 : (isFocusEdge ? 1.0 : 0.045);
-      e.alphaVis += (targetEA - e.alphaVis) * 0.22;
+    const zoomScale = Math.min(1.45, Math.sqrt(camZoom));
+    const bgZoomScale = Math.min(1.35, Math.sqrt(camZoom));
 
-      const na = nodes[e.a], nb = nodes[e.b];
-      const [ax, ay] = worldToScreen(na.x, na.y, W, H);
-      const [bx, by] = worldToScreen(nb.x, nb.y, W, H);
-      const normW = Math.min(1, e.weight / maxWeight);
-
-      ctx.save();
+    if (focusIdx < 0) {
+      // Pass 1: batch all non-significant overlap edges into one fast path
+      let hasNonSig = false;
       ctx.beginPath();
-      ctx.moveTo(ax, ay);
-      ctx.lineTo(bx, by);
-      if (isFocusEdge) {
-        ctx.strokeStyle = isDark
-          ? `rgba(96, 165, 250, ${(0.48 + 0.50 * normW).toFixed(2)})`
-          : `rgba(37, 99, 235, ${(0.44 + 0.52 * normW).toFixed(2)})`;
-        ctx.lineWidth = (1.2 + normW * 3.8) * Math.min(1.45, Math.sqrt(camZoom));
-        labelEdges.push({ e, ax, ay, bx, by, normW });
-      } else {
+      for (const e of visibleEdges) {
+        if (e.is_significant) continue;
+        hasNonSig = true;
+        const na = nodes[e.a], nb = nodes[e.b];
+        const [ax, ay] = worldToScreen(na.x, na.y, W, H);
+        const [bx, by] = worldToScreen(nb.x, nb.y, W, H);
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+      }
+      if (hasNonSig) {
+        ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.10)' : 'rgba(100, 116, 139, 0.12)';
+        ctx.lineWidth = 0.7;
+        ctx.stroke();
+      }
+
+      // Pass 2: draw statistically significant edges with weight-scaled styling
+      for (const e of visibleEdges) {
+        if (!e.is_significant) continue;
+        e.alphaVis += (1.0 - e.alphaVis) * 0.22;
+        const na = nodes[e.a], nb = nodes[e.b];
+        const [ax, ay] = worldToScreen(na.x, na.y, W, H);
+        const [bx, by] = worldToScreen(nb.x, nb.y, W, H);
+        const normW = Math.min(1, e.weight / maxWeight);
         const baseA = (0.10 + 0.38 * normW) * e.alphaVis;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
         ctx.strokeStyle = isDark
           ? `rgba(148, 163, 184, ${baseA.toFixed(3)})`
           : `rgba(71, 85, 105, ${baseA.toFixed(3)})`;
-        ctx.lineWidth = (0.6 + normW * 2.6) * Math.min(1.35, Math.sqrt(camZoom));
+        ctx.lineWidth = (0.6 + normW * 2.6) * bgZoomScale;
+        ctx.stroke();
       }
-      ctx.stroke();
-      ctx.restore();
+    } else {
+      // Pass 1: batch all unrelated visible edges into one ultra-faint backdrop path
+      let hasOther = false;
+      const focusSig = [];
+      const focusWeak = [];
+      ctx.beginPath();
+      for (const e of visibleEdges) {
+        const isFocusEdge = e.a === focusIdx || e.b === focusIdx;
+        if (isFocusEdge) {
+          e.alphaVis += (1.0 - e.alphaVis) * 0.22;
+          if (e.is_significant) focusSig.push(e);
+          else focusWeak.push(e);
+        } else {
+          hasOther = true;
+          e.alphaVis += (0.045 - e.alphaVis) * 0.22;
+          const na = nodes[e.a], nb = nodes[e.b];
+          const [ax, ay] = worldToScreen(na.x, na.y, W, H);
+          const [bx, by] = worldToScreen(nb.x, nb.y, W, H);
+          ctx.moveTo(ax, ay);
+          ctx.lineTo(bx, by);
+        }
+      }
+      if (hasOther) {
+        ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.04)' : 'rgba(71, 85, 105, 0.045)';
+        ctx.lineWidth = 0.7;
+        ctx.stroke();
+      }
+
+      // Pass 2a: draw non-significant focus edges in crisp dashed teal so raw overlaps stay distinct
+      if (focusWeak.length) {
+        ctx.save();
+        ctx.setLineDash([5, 3]);
+        for (const e of focusWeak) {
+          const na = nodes[e.a], nb = nodes[e.b];
+          const [ax, ay] = worldToScreen(na.x, na.y, W, H);
+          const [bx, by] = worldToScreen(nb.x, nb.y, W, H);
+          const ovScale = Math.min(1, Math.log1p(e.overlap) / Math.log1p(25));
+          ctx.beginPath();
+          ctx.moveTo(ax, ay);
+          ctx.lineTo(bx, by);
+          ctx.strokeStyle = isDark
+            ? `rgba(45, 212, 191, ${(0.36 + 0.44 * ovScale).toFixed(2)})`
+            : `rgba(13, 148, 136, ${(0.36 + 0.44 * ovScale).toFixed(2)})`;
+          ctx.lineWidth = (1.0 + ovScale * 1.6) * zoomScale;
+          ctx.stroke();
+          labelEdges.push({ e, ax, ay, bx, by });
+        }
+        ctx.restore();
+      }
+
+      // Pass 2b: draw statistically significant focus edges in solid blue on top
+      for (const e of focusSig) {
+        const na = nodes[e.a], nb = nodes[e.b];
+        const [ax, ay] = worldToScreen(na.x, na.y, W, H);
+        const [bx, by] = worldToScreen(nb.x, nb.y, W, H);
+        const normW = Math.min(1, e.weight / maxWeight);
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+        ctx.strokeStyle = isDark
+          ? `rgba(96, 165, 250, ${(0.48 + 0.50 * normW).toFixed(2)})`
+          : `rgba(37, 99, 235, ${(0.44 + 0.52 * normW).toFixed(2)})`;
+        ctx.lineWidth = (1.2 + normW * 3.8) * zoomScale;
+        ctx.stroke();
+        labelEdges.push({ e, ax, ay, bx, by });
+      }
     }
 
-    // Draw focus edge labels (top 12 strongest connected edges)
+    // Draw focus edge labels (top 12 connected edges: significant first, then highest overlap / weight)
     if (labelEdges.length) {
-      labelEdges.sort((x, y) => y.e.weight - x.e.weight);
+      labelEdges.sort((x, y) =>
+        (Number(y.e.is_significant) - Number(x.e.is_significant)) ||
+        (y.e.overlap - x.e.overlap) ||
+        (y.e.rawWeight - x.e.rawWeight)
+      );
       const shown = labelEdges.slice(0, 12);
       ctx.save();
       ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
@@ -722,10 +839,15 @@ window.VRFans = (function () {
         const tw = ctx.measureText(txt).width + 10;
         ctx.fillStyle = isDark ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.92)';
         ctx.fillRect(mx - tw / 2, my - 7.5, tw, 15);
-        ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.55)' : 'rgba(37, 99, 235, 0.45)';
+        if (item.e.is_significant) {
+          ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.55)' : 'rgba(37, 99, 235, 0.45)';
+          ctx.fillStyle = isDark ? '#93c5fd' : '#1d4ed8';
+        } else {
+          ctx.strokeStyle = isDark ? 'rgba(45, 212, 191, 0.55)' : 'rgba(13, 148, 136, 0.45)';
+          ctx.fillStyle = isDark ? '#5eead4' : '#0f766e';
+        }
         ctx.lineWidth = 0.8;
         ctx.strokeRect(mx - tw / 2, my - 7.5, tw, 15);
-        ctx.fillStyle = isDark ? '#93c5fd' : '#1d4ed8';
         ctx.fillText(txt, mx, my + 0.5);
       }
       ctx.restore();
@@ -842,14 +964,26 @@ window.VRFans = (function () {
     if (!nd) return;
 
     const nbs = [...nd.allNeighbors];
-    if (anchorSort === 'excess') {
-      nbs.sort((x, y) => y.excess_cnt - x.excess_cnt || y.overlap - x.overlap);
+    const sigCnt = nbs.filter(nb => nb.is_significant).length;
+    if (anchorSort === 'overlap') {
+      nbs.sort((x, y) => y.overlap - x.overlap || y.lift_smooth - x.lift_smooth || y.excess_cnt - x.excess_cnt);
+    } else if (anchorSort === 'excess') {
+      nbs.sort((x, y) => y.excess_cnt - x.excess_cnt || y.overlap - x.overlap || y.lift_smooth - x.lift_smooth);
     } else {
-      nbs.sort((x, y) => y.lift_smooth - x.lift_smooth || y.weight - x.weight);
+      nbs.sort((x, y) => y.lift_smooth - x.lift_smooth || y.overlap - x.overlap || y.rawWeight - x.rawWeight);
     }
     const showList = anchorExpanded ? nbs : nbs.slice(0, 8);
     const maxVal = nbs.length
-      ? Math.max(...nbs.map(nb => (anchorSort === 'excess' ? Math.max(1, nb.excess_cnt) : nb.lift_smooth)), 1)
+      ? Math.max(
+          ...nbs.map(nb => (
+            anchorSort === 'overlap'
+              ? Math.max(1, nb.overlap)
+              : anchorSort === 'excess'
+                ? Math.max(1, nb.excess_cnt)
+                : Math.max(0.1, nb.lift_smooth)
+          )),
+          1
+        )
       : 1;
 
     panel.innerHTML = `
@@ -863,7 +997,7 @@ window.VRFans = (function () {
                 ${nd.gen ? `<span class="badge">${esc(nd.gen)}</span>` : ''}
                 ${nd.medal_name ? `<span class="fans-medal-tag">🏷️ ${esc(nd.medal_name)}</span>` : ''}
               </div>
-              <div class="xs muted mono" style="margin-top:2px;white-space:nowrap;">排名 #${nd.rank} · 关联 ${nbs.length} 位主播</div>
+              <div class="xs muted mono" style="margin-top:2px;white-space:nowrap;">排名 #${nd.rank} · 重合 ${nbs.length} 位（显著 ${sigCnt}）</div>
             </div>
           </div>
           ${selectedIdx >= 0
@@ -893,46 +1027,68 @@ window.VRFans = (function () {
 
         <div class="divider stack-sm" style="padding-top:8px;">
           <div class="between">
-            <span class="xs" style="font-weight:700;">一度关联星群（${nbs.length}）</span>
+            <span class="xs" style="font-weight:700;">全部重合关联（${nbs.length} · 显著 ${sigCnt}）</span>
           </div>
           <div class="row" style="gap:4px;">
-            <button class="btn btn-sm${anchorSort === 'lift' ? ' active' : ''}" data-act="sort-lift" style="flex:1;padding:3px 6px;font-size:11px;">按关联浓度(倍率)</button>
-            <button class="btn btn-sm${anchorSort === 'excess' ? ' active' : ''}" data-act="sort-excess" style="flex:1;padding:3px 6px;font-size:11px;">按重合规模(超额)</button>
+            <button class="btn btn-sm${anchorSort === 'lift' ? ' active' : ''}" data-act="sort-lift" style="flex:1;padding:3px 5px;font-size:11px;">浓度(倍率)</button>
+            <button class="btn btn-sm${anchorSort === 'overlap' ? ' active' : ''}" data-act="sort-overlap" style="flex:1;padding:3px 5px;font-size:11px;">重合人数</button>
+            <button class="btn btn-sm${anchorSort === 'excess' ? ' active' : ''}" data-act="sort-excess" style="flex:1;padding:3px 5px;font-size:11px;">超额人数</button>
           </div>
 
           <div class="stack-sm" style="gap:6px;">
             ${showList.map((nb, i) => {
-              const barVal = anchorSort === 'excess' ? Math.max(0, nb.excess_cnt) : nb.lift_smooth;
+              const barVal = anchorSort === 'overlap'
+                ? Math.max(0, nb.overlap)
+                : anchorSort === 'excess'
+                  ? Math.max(0, nb.excess_cnt)
+                  : Math.max(0, nb.lift_smooth);
               const pct = Math.max(5, Math.min(100, (100 * barVal) / maxVal));
               const dpTxt = `${nb.delta_pp >= 0 ? '+' : ''}${nb.delta_pp.toFixed(1)}%`;
               const exTxt = `${nb.excess_cnt >= 0 ? '+' : ''}${Math.round(nb.excess_cnt).toLocaleString()}人`;
+              const primTxt = anchorSort === 'overlap'
+                ? `${nb.overlap.toLocaleString()}人`
+                : anchorSort === 'excess'
+                  ? exTxt
+                  : `${nb.lift_smooth.toFixed(2)}×`;
+              const primCol = anchorSort === 'overlap'
+                ? 'var(--c2)'
+                : anchorSort === 'excess'
+                  ? 'var(--c5)'
+                  : 'var(--c1)';
+              const subLeft = anchorSort === 'overlap'
+                ? `倍率 ${nb.lift_smooth.toFixed(2)}×`
+                : `重合 ${nb.overlap.toLocaleString()}人`;
+              const subRight = anchorSort === 'excess'
+                ? `${nb.lift_smooth.toFixed(2)}× · ${dpTxt}`
+                : `超额 ${exTxt} · ${dpTxt}`;
               return `
-                <div class="fan-row clickable" data-nb-idx="${nb.idx}" style="padding:6px 8px;background:var(--card);">
+                <div class="fan-row clickable" data-nb-idx="${nb.idx}" style="padding:6px 8px;background:var(--card);" title="${nb.is_significant ? '通过统计显著性门控（L_lower > 1.10 且 G > 2.0）' : '未达显著性门控的小样本/弱重合'} · 95%置信下界 ${nb.lift_lower.toFixed(2)}× · G=${nb.g_score.toFixed(1)}">
                   <div class="between xs" style="flex-wrap:nowrap;">
                     <span style="display:inline-flex;align-items:center;gap:5px;min-width:0;">
                       <b class="mono muted">${i + 1}.</b>
                       ${A.renderStreamerAvatarHtml(nb.name, 22, nb.color)}
                       <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(nb.name)}</strong>
+                      ${nb.is_significant ? '<span class="fans-sig-tag">显著</span>' : ''}
                     </span>
-                    <span class="mono" style="font-weight:700;color:${anchorSort === 'excess' ? 'var(--c5)' : 'var(--c1)'};flex-shrink:0;">
-                      ${anchorSort === 'excess' ? exTxt : `${nb.lift_smooth.toFixed(2)}×`}
+                    <span class="mono" style="font-weight:700;color:${primCol};flex-shrink:0;">
+                      ${primTxt}
                     </span>
                   </div>
                   <div class="bar-track-sm" style="margin:4px 0 3px;">
-                    <div class="bar-fill" style="width:${pct.toFixed(1)}%;background:${nb.color};"></div>
+                    <div class="bar-fill" style="width:${pct.toFixed(1)}%;background:${nb.color};opacity:${nb.is_significant ? '1' : '0.58'};"></div>
                   </div>
                   <div class="between xs muted mono" style="font-size:10.5px;">
-                    <span>重合 ${nb.overlap.toLocaleString()}人</span>
-                    <span>${anchorSort === 'excess' ? `${nb.lift_smooth.toFixed(2)}×` : `超额 ${exTxt}`} · ${dpTxt}</span>
+                    <span>${subLeft}</span>
+                    <span>${subRight}</span>
                   </div>
                 </div>
               `;
-            }).join('') || '<div class="xs muted">当前层级未达到显著关联门控</div>'}
+            }).join('') || '<div class="xs muted">当前层级暂无与其他主播的重合粉丝</div>'}
           </div>
 
           ${nbs.length > 8 ? `
             <button class="link-btn xs" data-act="toggle-expand" style="text-align:center;width:100%;">
-              ${anchorExpanded ? '收起列表 ▴' : `展开全部 ${nbs.length} 位关联主播 ▾`}
+              ${anchorExpanded ? '收起列表 ▴' : `展开全部 ${nbs.length} 位重合主播 ▾`}
             </button>
           ` : ''}
         </div>
@@ -951,6 +1107,8 @@ window.VRFans = (function () {
     if (clrBtn) clrBtn.addEventListener('click', () => { selectedIdx = -1; anchorExpanded = false; renderAnchorPanel(); syncFansRouteHash(); });
     const sLift = panel.querySelector('[data-act="sort-lift"]');
     if (sLift) sLift.addEventListener('click', () => { anchorSort = 'lift'; renderAnchorPanel(); });
+    const sOv = panel.querySelector('[data-act="sort-overlap"]');
+    if (sOv) sOv.addEventListener('click', () => { anchorSort = 'overlap'; renderAnchorPanel(); });
     const sEx = panel.querySelector('[data-act="sort-excess"]');
     if (sEx) sEx.addEventListener('click', () => { anchorSort = 'excess'; renderAnchorPanel(); });
     const expBtn = panel.querySelector('[data-act="toggle-expand"]');
@@ -2304,6 +2462,7 @@ window.VRFans = (function () {
       nodes = [];
       allEdges = [];
       visibleEdges = [];
+      physicsEdges = [];
       renderAnchorPanel();
       hydrateKpis();
     }
@@ -2499,7 +2658,7 @@ window.VRFans = (function () {
     const mExport = document.getElementById('fans-matrix-export-btn');
     if (mExport) mExport.addEventListener('click', exportCurrentMatrixPng);
 
-    // Density slider
+    // Density slider & quick presets (35=backbone, 70=all significant, 100=all overlaps >=1)
     const dSlider = document.getElementById('fans-density-slider');
     if (dSlider) {
       dSlider.addEventListener('input', e => {
@@ -2507,6 +2666,14 @@ window.VRFans = (function () {
         applyEdgeDensity(true);
       });
     }
+    document.querySelectorAll('.fans-dens-preset').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const nextVal = Number(btn.dataset.fdens);
+        if (!Number.isFinite(nextVal)) return;
+        densityVal = nextVal;
+        applyEdgeDensity(true);
+      });
+    });
 
     // Streamer search / locate
     const gSearch = document.getElementById('fans-graph-search');

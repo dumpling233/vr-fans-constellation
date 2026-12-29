@@ -290,13 +290,27 @@
     }
     .fans-density-box {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 8px;
-      min-width: 210px;
-      max-width: 290px;
-      flex: 1;
+      min-width: 240px;
+      flex: 1 1 360px;
     }
-    .fans-density-box input[type="range"] { width: 120px; flex: 1; }
+    .fans-density-box input[type="range"] { width: 140px; min-width: 110px; max-width: 220px; flex: 1; }
+    .fans-dens-presets { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .fans-dens-preset { padding: 2px 7px; font-size: 11px; border-radius: 999px; }
+    .fans-sig-tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 0 5px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      background: var(--primary-soft);
+      color: var(--primary);
+      flex-shrink: 0;
+      line-height: 1.5;
+    }
     .fans-graph-search-box { position: relative; min-width: 190px; max-width: 260px; flex: 1; }
     .fans-graph-search-box input[type="text"] { width: 100%; }
     .fans-anchor-card {
@@ -1071,7 +1085,7 @@
           <div class="between">
             <div>
               <h2>✨ B 站粉丝团关联星图（去偏置贝叶斯平滑 2D 力导向图谱）</h2>
-              <p class="xs muted">节点大小 = 窗口亮牌规模（√映射）、光环色 = 期数家族、边粗细 = 对称平滑对数倍率；点击节点锁定关联星群，双击节点直开 5×5 勋章重合矩阵</p>
+              <p class="xs muted">节点大小 = 窗口亮牌规模（√映射）、光环色 = 期数家族、实线 = 统计显著强关联、虚线 = 弱显著/小样本重合；拉高连线密度可显示全量重合边，右侧面板始终列出全部重合主播</p>
             </div>
             <div class="row" style="gap:6px;">
               <button id="fans-zoom-in" class="btn btn-sm" title="放大">＋</button>
@@ -1107,6 +1121,11 @@
               <span class="xs muted" style="white-space:nowrap;">连线密度</span>
               <input id="fans-density-slider" type="range" min="0" max="100" value="35" />
               <span id="fans-density-label" class="xs mono" style="font-weight:600;white-space:nowrap;">默认骨干</span>
+              <div class="fans-dens-presets">
+                <button type="button" class="btn btn-sm fans-dens-preset active" data-fdens="35" title="仅显示默认显著骨干（Top 8/人）">骨干</button>
+                <button type="button" class="btn btn-sm fans-dens-preset" data-fdens="70" title="显示全部通过统计显著性门控的边">全显著</button>
+                <button type="button" class="btn btn-sm fans-dens-preset" data-fdens="100" title="显示全部存在重合（≥1人）的连线">全部重合</button>
+              </div>
             </div>
             <div class="row" style="gap:10px;flex:1;justify-content:flex-end;">
               <span id="fans-edge-count" class="xs muted mono">连线 -</span>
@@ -1123,7 +1142,7 @@
               <canvas id="fans-graph-canvas" style="width:100%;height:100%;display:block;"></canvas>
             </div>
             <div id="fans-anchor-panel" class="fans-anchor-card">
-              <div class="xs muted">点击星图中任意主播节点，查看 5 档勋章构成、一度关联星群排行与完整 5×5 勋章重合矩阵。</div>
+              <div class="xs muted">点击星图中任意主播节点，查看 5 档勋章构成、全部重合关联主播列表与完整 5×5 勋章重合矩阵。</div>
             </div>
           </div>
 
@@ -1322,9 +1341,9 @@
               <p class="xs muted">在稀疏计数与小期望下比卡方检验更稳健的统计显著性度量。星图候选边需同时满足 <code>L_lower^sym &gt; 1.10</code>、<code>S_G^sym &gt; 2.0</code> 且绝对重合达到最低门槛。</p>
             </div>
             <div class="sub-box stack-sm">
-              <div class="xs" style="font-weight:600;color:var(--c6);">Step 4 · 对称融合与骨干稀疏化</div>
+              <div class="xs" style="font-weight:600;color:var(--c6);">Step 4 · 对称融合、分档密度与完整重合保留</div>
               <div class="fans-method-formula">W_AB = 0.5 · (ln L_smooth(A→B) + ln L_smooth(B→A))</div>
-              <p class="xs muted">无向星图边权取双向平滑倍率的几何平均对数；默认取每位主播最强 <strong>Top 8</strong> 边的全图并集作为骨干防“毛线球”，同时保留其余显著边供上方「连线密度」滑块动态调节；5×5 矩阵支持自由切换<strong>平滑倍率</strong>、<strong>高出基准百分点 Δpp</strong> 与<strong>绝对人数</strong>三种视角。</p>
+              <p class="xs muted">各层级子图均保留全部<strong>重合 ≥ 1 人</strong>的主播对并标记显著性：默认以每位主播最强 <strong>Top 8 显著边</strong>作为清晰骨干防“毛线球”；拖动上方「连线密度」可从<strong>骨干（35）→ 全部显著边（70）→ 全部重合边（100，虚线展示弱显著重合）</strong>连续调节，右侧详情面板则始终列出该层级下的<strong>全部重合主播</strong>（带「显著」徽标区分），不漏掉任何小样本或跨房共同舰长关系。</p>
             </div>
           </div>
         </section>
@@ -1356,8 +1375,8 @@
     </div>
   </div>
 
-  <script src="./js/app.js?v=2" defer></script>
-  <script src="./js/fans.js?v=2" defer></script>
-  <script src="./js/png.js?v=2" defer></script>
+  <script src="./js/app.js?v=3" defer></script>
+  <script src="./js/fans.js?v=3" defer></script>
+  <script src="./js/png.js?v=3" defer></script>
 </body>
 </html>
