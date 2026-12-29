@@ -425,6 +425,7 @@ async def collect_daily_snapshot(
     concurrency: int = 2,
     max_streamers: int = 0,
     ruids_filter: Iterable[int | str] | None = None,
+    force_refresh: bool = False,
 ) -> dict[str, Any]:
     """Collect a full or filtered daily lit-fans snapshot into SQLite.
 
@@ -464,7 +465,7 @@ async def collect_daily_snapshot(
         if max_streamers and int(max_streamers) > 0:
             targets = targets[: int(max_streamers)]
 
-        completed = get_completed_ruids(conn, snap_date)
+        completed = set() if force_refresh else get_completed_ruids(conn, snap_date)
         prev_stats = get_latest_stats_before(conn, snap_date)
 
         pending = [s for s in targets if s["ruid"] not in completed]
@@ -474,7 +475,8 @@ async def collect_daily_snapshot(
 
         print(
             f"[FANS] Date={snap_date} | targets={len(targets)} | pending={len(pending)} "
-            f"| skipped={skipped_count} | concurrency={eff_conc} | proxy={bool(proxy_url)}",
+            f"| skipped={skipped_count} | force_refresh={bool(force_refresh)} "
+            f"| concurrency={eff_conc} | proxy={bool(proxy_url)}",
             flush=True,
         )
 
@@ -675,6 +677,11 @@ if __name__ == "__main__":
         "--max-streamers", type=int, default=0, help="Limit number of streamers (0 = all)"
     )
     parser.add_argument("--ruids", default="", help="Comma-separated ruid filter")
+    parser.add_argument(
+        "--force-refresh",
+        action="store_true",
+        help="Re-crawl targets even if already marked success for snapshot_date",
+    )
     args = parser.parse_args()
 
     ruid_list = [int(x.strip()) for x in args.ruids.split(",") if x.strip()] if args.ruids else None
@@ -686,5 +693,6 @@ if __name__ == "__main__":
             concurrency=args.concurrency,
             max_streamers=args.max_streamers,
             ruids_filter=ruid_list,
+            force_refresh=args.force_refresh,
         )
     )

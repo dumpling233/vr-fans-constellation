@@ -18,6 +18,10 @@ on:
         description: 'Skip incremental Bilibili streamer avatar sync'
         type: boolean
         default: false
+      refresh_target:
+        description: 'Force re-crawl today for specific gen/names/ruids (e.g. 29期), skipping other streamers'
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -67,16 +71,21 @@ jobs:
           fi
 
       - name: Collect daily fans snapshot, compute analytics, and sync avatars
+        env:
+          REFRESH_TARGET: ${{ inputs.refresh_target }}
         run: |
           CONC="${{ inputs.concurrency || '2' }}"
-          EXTRA_ARGS="--concurrency ${CONC}"
+          ARGS=(--concurrency "${CONC}")
           if [ "${{ inputs.recompute_only }}" = "true" ]; then
-            EXTRA_ARGS="${EXTRA_ARGS} --recompute-only"
+            ARGS+=(--recompute-only)
           fi
           if [ "${{ inputs.skip_avatars }}" = "true" ]; then
-            EXTRA_ARGS="${EXTRA_ARGS} --skip-avatars"
+            ARGS+=(--skip-avatars)
           fi
-          python -u scripts/update_fans.py $EXTRA_ARGS
+          if [ -n "${REFRESH_TARGET}" ]; then
+            ARGS+=(--refresh-target "${REFRESH_TARGET}")
+          fi
+          python -u scripts/update_fans.py "${ARGS[@]}"
 
       - name: Re-compress SQLite database for private cache persistence
         run: |

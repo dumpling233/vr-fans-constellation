@@ -28,7 +28,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import fans_analytics
-from vr_roster import VR_BILIBILI_MIDS
+from vr_roster import VR_BILIBILI_MIDS, VR_ROSTER, map_group_id
 
 TZ_CN = datetime.timezone(datetime.timedelta(hours=8))
 DEFAULT_AVATARS_PATH = REPO_DIR / "streamer_avatars.json"
@@ -328,6 +328,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Snapshot date YYYY-MM-DD (default: today in UTC+8 Beijing time)",
     )
     parser.add_argument(
+        "--refresh-target",
+        default="",
+        help=(
+            "Force re-crawl today for specific generation/group/name/ruid tokens "
+            "(comma-separated, e.g. '29期' or '2060951902,2104338047'), leaving other "
+            "streamers' snapshots intact in SQLite"
+        ),
+    )
+    parser.add_argument(
+        "--force-refresh",
+        action="store_true",
+        help="Re-crawl targets even if already marked success for --date",
+    )
+    parser.add_argument(
         "--min-success-rate",
         type=float,
         default=0.85,
@@ -341,6 +355,58 @@ def _resolve_path(raw: str) -> Path:
     if p.is_absolute():
         return p
     return (REPO_DIR / p).resolve()
+
+
+def resolve_refresh_targets(raw_spec: str) -> list[int]:
+    """Resolve comma-separated gen/group/name/ruid tokens into deduplicated Bilibili ruids."""
+    cleaned = (raw_spec or "").replace("，", ",").replace(";", ",").strip()
+    if not cleaned:
+        return []
+
+    tokens = [t.strip() for t in cleaned.split(",") if t.strip()]
+    resolved: list[int] = []
+    seen: set[int] = set()
+
+    def _add(ruid_val: int) -> None:
+        if ruid_val not in seen:
+            seen.add(ruid_val)
+            resolved.append(ruid_val)
+
+    for tok in tokens:
+        tok_low = tok.lower()
+        matched_any = False
+
+        # 1. Exact numeric Bilibili UID (if >= 5 digits so '29' stays a group id, not UID 29)
+        if tok.isdigit() and len(tok) >= 5:
+            _add(int(tok))
+            matched_any = True
+            continue
+
+        # 2. Match against VR_ROSTER by gen, group_id, short id, or en name
+        for entry in VR_ROSTER:
+            sid = entry["id"]
+            ruid = VR_BILIBILI_MIDS.get(sid)
+            if not ruid:
+                continue
+            gen = str(entry.get("gen", "")).strip()
+            branch = str(entry.get("branch", "VRP")).strip()
+            gid = map_group_id(gen, branch)
+            en = str(entry.get("en", "")).strip()
+            if (
+                tok == sid
+                or tok_low == sid.lower()
+                or (en and tok_low == en.lower())
+                or tok == gen
+                or tok_low == gen.lower()
+                or tok_low == gid.lower()
+            ):
+                _add(int(ruid))
+                matched_any = True
+
+        if not matched_any:
+            raise ValueError(f"Unrecognized --refresh-target token: '{tok}'")
+
+    return resolved
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -361,9 +427,24 @@ def main(argv: list[str] | None = None) -> int:
     if not args.recompute_only:
         import fans_collector
 
+        ruids_filter: list[int] | None = None
+        force_refresh = bool(args.force_refresh)
+        if args.refresh_target.strip():
+            try:
+                ruids_filter = resolve_refresh_targets(args.refresh_target)
+            except ValueError as exc:
+                print(f"[ERROR] {exc}", file=sys.stderr)
+                return 1
+            force_refresh = True
+            print(
+                f"[1/3] Targeted force-refresh for '{args.refresh_target}' -> "
+                f"{len(ruids_filter)} streamer(s): {ruids_filter}"
+            )
+
         print(
             f"[1/3] Collecting daily Bilibili fans snapshot for {snapshot_date} "
-            f"(db={db_path}, concurrency={args.concurrency}, proxy={args.proxy}, max_streamers={args.max_streamers})..."
+            f"(db={db_path}, concurrency={args.concurrency}, proxy={args.proxy}, "
+            f"max_streamers={args.max_streamers}, force_refresh={force_refresh})..."
         )
         summary = asyncio.run(
             fans_collector.collect_daily_snapshot(
@@ -372,6 +453,8 @@ def main(argv: list[str] | None = None) -> int:
                 use_proxy=args.proxy,
                 concurrency=max(1, int(args.concurrency)),
                 max_streamers=max(0, int(args.max_streamers)),
+                ruids_filter=ruids_filter,
+                force_refresh=force_refresh,
             )
         )
         print(f"[1/3] Collection summary: {json.dumps(summary, ensure_ascii=False)}")
